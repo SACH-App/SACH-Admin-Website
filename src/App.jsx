@@ -14,6 +14,7 @@ import AuditLogs from './pages/Dashboard/AuditLogs';
 import Settings from './pages/Dashboard/Settings';
 import ProfilePage from './pages/Dashboard/ProfilePage';
 import FIRDetail from './pages/Dashboard/FIRDetail';
+import UserManagement from './pages/Dashboard/UserManagement';
 import AuthLayout from './pages/Auth/AuthLayout';
 import WaitingReview from './pages/Auth/WaitingReview';
 
@@ -26,6 +27,7 @@ const pageTitles = {
     '/dashboard/audit': 'auditLogsTitle',
     '/dashboard/settings': 'settings',
     '/dashboard/profile': 'sachDigitalID',
+    '/dashboard/users': 'dashboard',
 };
 
 const DashboardLayout = ({ children }) => {
@@ -103,6 +105,7 @@ function App() {
           <Route path="/dashboard/settings" element={<ProtectedRoute><DashboardLayout><Settings /></DashboardLayout></ProtectedRoute>} />
           <Route path="/dashboard/profile" element={<ProtectedRoute><DashboardLayout><ProfilePage /></DashboardLayout></ProtectedRoute>} />
           <Route path="/dashboard/fir/:firId" element={<ProtectedRoute><DashboardLayout><FIRDetail /></DashboardLayout></ProtectedRoute>} />
+          <Route path="/dashboard/users" element={<ProtectedRoute><DashboardLayout><UserManagement /></DashboardLayout></ProtectedRoute>} />
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
