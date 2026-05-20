@@ -44,6 +44,25 @@ const DashboardHome = () => {
     const navigate = useNavigate();
     const { t, fontFamily, fontSize } = useLanguage();
 
+    const [currentUser, setCurrentUser] = useState(() => {
+        try {
+            const stored = localStorage.getItem('sach_user');
+            return stored ? JSON.parse(stored) : null;
+        } catch {
+            return null;
+        }
+    });
+
+    const userDisplayName = currentUser ? `${currentUser.rank || ''} ${currentUser.full_name}`.trim() : officer.name;
+    const userMonogram = currentUser && currentUser.full_name
+        ? currentUser.full_name.split(' ').map(n => n[0]).join('').slice(0, 3).toUpperCase()
+        : officer.monogram;
+    const userLocation = currentUser && currentUser.district 
+        ? `${currentUser.district}, ${currentUser.city || ''}`.replace(/,\s*$/, '') 
+        : `${officer.district}, ${officer.city}`;
+    const userBadge = currentUser ? currentUser.badge_number : officer.badge;
+    const userRank = currentUser ? currentUser.rank : officer.rank;
+
     const stats = [
         { key: 'myAssignedCases', value: 3, color: colors.gold, Icon: FolderIcon },
         { key: 'pending', value: 3, color: colors.textSub, Icon: ClockIcon },
@@ -65,13 +84,13 @@ const DashboardHome = () => {
                 >
                     <div className="flex items-center gap-5">
                         <div className="w-14 h-14 rounded-full flex items-center justify-center text-lg font-black" style={{ background: gradients.goldChip, color: colors.bgCard }}>
-                            {officer.monogram}
+                            {userMonogram}
                         </div>
                         <div>
-                            <h2 className="text-xl font-extrabold text-white">{officer.name}</h2>
-                            <p className="text-sm" style={{ color: colors.textSub }}>{officer.rank} · {officer.district}, {officer.city}</p>
+                            <h2 className="text-xl font-extrabold text-white">{userDisplayName}</h2>
+                            <p className="text-sm" style={{ color: colors.textSub }}>{userRank} · {userLocation}</p>
                             <div className="flex items-center gap-3 mt-1">
-                                <span className="text-xs px-2.5 py-0.5 rounded font-semibold" style={{ background: 'rgba(212, 175, 55, 0.12)', color: colors.gold }}>{t('badge')}: {officer.badge}</span>
+                                <span className="text-xs px-2.5 py-0.5 rounded font-semibold" style={{ background: 'rgba(212, 175, 55, 0.12)', color: colors.gold }}>{t('badge')}: {userBadge}</span>
                                 <span className="flex items-center gap-1 text-xs font-semibold" style={{ color: colors.emerald }}>
                                     <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: colors.emerald }} />{t('active')}
                                 </span>
