@@ -2,12 +2,31 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLanguage } from '../LanguageContext';
 import { colors, gradients, officer, SearchIcon, ChevronDown } from '../theme';
+import { logoutUser } from '../utils/api';
 
 const Header = ({ title, onMenuClick }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef(null);
   const navigate = useNavigate();
   const { t, isUrdu, toggleLang, fontFamily } = useLanguage();
+
+  const [currentUser, setCurrentUser] = useState(() => {
+    try {
+      const stored = localStorage.getItem('sach_user');
+      return stored ? JSON.parse(stored) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const userDisplayName = currentUser ? `${currentUser.rank || ''} ${currentUser.full_name}`.trim() : officer.name;
+  const userInitials = currentUser && currentUser.full_name 
+    ? currentUser.full_name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase() 
+    : officer.initials;
+  const userLocation = currentUser && currentUser.district 
+    ? `${currentUser.district}, ${currentUser.city || ''}`.replace(/,\s*$/, '') 
+    : officer.district;
+  const userBadge = currentUser ? currentUser.badge_number : officer.badge;
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -120,11 +139,11 @@ const Header = ({ title, onMenuClick }) => {
               fontWeight: 700,
               color: '#fff',
             }}>
-              {officer.initials}
+              {userInitials}
             </div>
             <div style={{ textAlign: 'right' }}>
-              <p style={{ fontSize: 13, fontWeight: 700, color: '#fff', lineHeight: 1.2 }}>{officer.name}</p>
-              <p style={{ fontSize: 10, color: colors.textSub }}>{officer.district}</p>
+              <p style={{ fontSize: 13, fontWeight: 700, color: '#fff', lineHeight: 1.2 }}>{userDisplayName}</p>
+              <p style={{ fontSize: 10, color: colors.textSub }}>{userLocation}</p>
             </div>
             <ChevronDown color={colors.textSub} />
           </div>
@@ -146,7 +165,7 @@ const Header = ({ title, onMenuClick }) => {
             }}>
               {/* Officer info */}
               <div style={{ padding: '12px 16px', borderBottom: `1px solid ${colors.divider}` }}>
-                <p style={{ fontSize: 13, fontWeight: 700, color: '#fff' }}>{officer.name}</p>
+                <p style={{ fontSize: 13, fontWeight: 700, color: '#fff' }}>{userDisplayName}</p>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
                   <span style={{
                     fontSize: 10,
@@ -156,7 +175,7 @@ const Header = ({ title, onMenuClick }) => {
                     background: 'rgba(212, 175, 55, 0.12)',
                     color: colors.gold,
                   }}>
-                    Badge: {officer.badge}
+                    Badge: {userBadge}
                   </span>
                   <span style={{
                     display: 'flex', alignItems: 'center', gap: 3,
@@ -207,7 +226,10 @@ const Header = ({ title, onMenuClick }) => {
               <div style={{ height: 1, background: colors.divider, margin: '4px 0' }} />
 
               <button
-                onClick={() => { setMenuOpen(false); navigate('/'); }}
+                onClick={() => {
+                  setMenuOpen(false);
+                  logoutUser();
+                }}
                 style={{ ...menuItemStyle, color: '#ef4444' }}
                 onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'rgba(239, 68, 68, 0.06)'; }}
                 onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}

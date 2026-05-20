@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useLanguage } from '../LanguageContext';
 import { colors, gradients } from '../theme';
 import sachLogo from '../assets/sach_logo.png';
+import { logoutUser } from '../utils/api';
 
 const navItems = [
   {
@@ -201,7 +202,7 @@ const Sidebar = ({ isOpen, onClose }) => {
 
           {/* Logout */}
           <button
-            onClick={() => { sessionStorage.removeItem('sach_auth'); navigate('/', { replace: true }); onClose?.(); }}
+            onClick={() => { logoutUser(); onClose?.(); }}
             style={{
               width: '100%',
               display: 'flex',

@@ -88,25 +88,62 @@ export const categories = [
 export const validators = {
     cnic: (v) => /^\d{5}-\d{7}-\d$/.test(v),
     cnicPartial: (v) => /^[\d-]*$/.test(v) && v.replace(/-/g, '').length <= 13,
-    phone: (v) => { const d = v.replace(/[^\d]/g, ''); return d.length === 10 && /^3\d{9}$/.test(d); },
-    badge: (v) => /^[A-Za-z]{1,4}-?\d{3,7}$/.test(v),
+    phone: (v) => !v || /^\+92\s3\d{9}$/.test(v),
+    badge: (v) => /^PK-\d{5}$/.test(v),
     email: (v) => !v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v),
+    fullName: (v) => /^[a-zA-Z\s.]{3,100}$/.test(v),
+    stationName: (v) => /^[a-zA-Z0-9\s.,-]{3,100}$/.test(v),
     required: (v) => v && v.trim().length > 0,
     password: (v) => v && v.length >= 8,
 };
 
 export const formatPhone = (value) => {
+    if (!value || value.trim() === '') return '';
     // Strip everything except digits
     let digits = value.replace(/[^\d]/g, '');
-    // Remove leading 92 if someone types it (we show +92 separately)
+    
+    // Remove leading 92 if typed
     if (digits.startsWith('92')) digits = digits.slice(2);
-    // Remove leading 0 (habit: 03xx → 3xx)
+    // Remove leading 0
     if (digits.startsWith('0')) digits = digits.slice(1);
-    // First digit must be 3 — discard anything else
-    if (digits.length > 0 && digits[0] !== '3') digits = '';
-    // Cap at 10 digits
+    
+    // First digit must be 3
+    if (digits.length > 0 && digits[0] !== '3') {
+        digits = '';
+    }
+    
     digits = digits.slice(0, 10);
+    if (digits.length === 0) return '';
+    
+    if (digits.length > 1) {
+        return '+92 3' + digits.slice(1);
+    }
     return '+92 ' + digits;
+};
+
+export const formatBadge = (value) => {
+    if (!value) return '';
+    let val = value.toUpperCase();
+    
+    // Allow uppercase letters, digits, and hyphen
+    val = val.replace(/[^A-Z0-9-]/g, '');
+    
+    let raw = val;
+    if (raw.startsWith('PK-')) {
+        raw = raw.slice(3);
+    } else if (raw.startsWith('PK')) {
+        raw = raw.slice(2);
+    }
+    
+    // Keep only digits in the badge number part
+    raw = raw.replace(/\D/g, '').slice(0, 5);
+    
+    if (raw.length === 0) {
+        if (val === 'P' || val === 'PK' || val === 'PK-') return val;
+        return '';
+    }
+    
+    return 'PK-' + raw;
 };
 
 export const formatCnic = (value) => {

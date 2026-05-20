@@ -15,6 +15,7 @@ import Settings from './pages/Dashboard/Settings';
 import ProfilePage from './pages/Dashboard/ProfilePage';
 import FIRDetail from './pages/Dashboard/FIRDetail';
 import AuthLayout from './pages/Auth/AuthLayout';
+import WaitingReview from './pages/Auth/WaitingReview';
 
 // Page title mapping for the header (translation keys)
 const pageTitles = {
@@ -55,21 +56,43 @@ const DashboardLayout = ({ children }) => {
 
 // Auth guard — redirects to /login if session is missing
 const ProtectedRoute = ({ children }) => {
-    const isAuth = sessionStorage.getItem('sach_auth') === 'true';
+    const isAuth = !!localStorage.getItem('sach_access_token');
     const location = useLocation();
     if (!isAuth) return <Navigate to="/login" state={{ from: location }} replace />;
     return children;
 };
 
+// PublicRoute — redirects authenticated users away from welcome/login/register paths to /dashboard
+const PublicRoute = ({ children }) => {
+    const isAuth = !!localStorage.getItem('sach_access_token');
+    if (isAuth) return <Navigate to="/dashboard" replace />;
+    return children;
+};
+
 function App() {
+  React.useEffect(() => {
+    const handlePageShow = (event) => {
+      const isAuth = !!localStorage.getItem('sach_access_token');
+      const isDashboardPath = window.location.pathname.startsWith('/dashboard');
+      if (isDashboardPath && !isAuth) {
+        window.location.replace('/login');
+      }
+    };
+    window.addEventListener('pageshow', handlePageShow);
+    return () => {
+      window.removeEventListener('pageshow', handlePageShow);
+    };
+  }, []);
+
   return (
     <LanguageProvider>
       <BrowserRouter>
         <Routes>
           <Route element={<AuthLayout />}>
-            <Route path="/" element={<WelcomePage />} />
-            <Route path="/login" element={<VerifyCredentials />} />
-            <Route path="/register" element={<OfficerRegistration />} />
+            <Route path="/" element={<PublicRoute><WelcomePage /></PublicRoute>} />
+            <Route path="/login" element={<PublicRoute><VerifyCredentials /></PublicRoute>} />
+            <Route path="/register" element={<PublicRoute><OfficerRegistration /></PublicRoute>} />
+            <Route path="/waiting-verification" element={<PublicRoute><WaitingReview /></PublicRoute>} />
           </Route>
 
           <Route path="/dashboard" element={<ProtectedRoute><DashboardLayout><DashboardHome /></DashboardLayout></ProtectedRoute>} />
