@@ -1,24 +1,13 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { colors } from '../../theme';
 import { useLanguage } from '../../LanguageContext';
-
-const auditData = [
-    { ts: '2025-03-18 14:12:18', action: 'Broadcast Sent', details: 'FIR Status Update - Case #2025-0842 → Citizen (CNIC: 42301-*****-7)', user: 'SP Ali Khan', ip: '192.168.1.185', cat: 'Broadcast' },
-    { ts: '2025-03-18 14:28:05', action: 'FIR Status Changed', details: 'FIR-2025-001 status changed: Pending → Active', user: 'SP Ali Khan', ip: '192.168.1.185', cat: 'FIR' },
-    { ts: '2025-03-18 13:15:42', action: 'Officer Assigned', details: 'Inspector Rehman assigned to FIR-2025-010 (Drug Trafficking)', user: 'SP Ali Khan', ip: '192.168.1.185', cat: 'FIR' },
-    { ts: '2025-03-18 11:15:06', action: 'Broadcast Sent', details: 'Security Advisory: District South → All users in District South', user: 'SP Ali Khan', ip: '192.168.1.185', cat: 'Broadcast' },
-    { ts: '2025-03-18 10:41:30', action: 'FIR Status Changed', details: 'FIR-2025-003 status changed: Active → Resolved', user: 'DSP Fatima', ip: '10.0.0.33', cat: 'FIR' },
-    { ts: '2025-03-18 09:30:13', action: 'Login Success', details: 'Officer SP Ali Khan logged in from Chrome on Windows', user: 'SP Ali Khan', ip: '192.168.1.185', cat: 'Auth' },
-    { ts: '2025-03-09 18:45:00', action: 'Broadcast Sent', details: 'Investigation Update Required → All Active FIRs (District South)', user: 'SP Ali Khan', ip: '192.168.1.185', cat: 'Broadcast' },
-    { ts: '2025-03-09 16:28:15', action: 'FIR Created', details: 'New FIR-2025-012 filed: Extortion at Central Police Station', user: 'System', ip: '–', cat: 'FIR' },
-    { ts: '2025-03-09 15:05:55', action: 'FIR Status Changed', details: 'FIR-2025-004 status changed: New → Under Review', user: 'DSP Fatima', ip: '10.0.0.86', cat: 'FIR' },
-    { ts: '2025-03-09 14:00:00', action: 'Login Failed', details: 'Failed login attempt with Badge: PK-00000 (invalid credentials)', user: 'Unknown', ip: '203.99.45..12', cat: 'Auth' },
-];
+import { fetchWithAuth } from '../../utils/api';
 
 const catColors = {
-    'Broadcast': { bg: 'rgba(96, 165, 250, 0.10)', color: '#60A5FA', border: 'rgba(96, 165, 250, 0.3)' },
-    'FIR':       { bg: 'rgba(76, 175, 80, 0.10)', color: '#4CAF50', border: 'rgba(76, 175, 80, 0.3)' },
-    'Auth':      { bg: 'rgba(212, 175, 55, 0.10)', color: '#D4AF37', border: 'rgba(212, 175, 55, 0.3)' },
+    'Emergency': { bg: 'rgba(220, 38, 38, 0.10)', color: '#EF4444', border: 'rgba(220, 38, 38, 0.3)' },
+    'Advisory':  { bg: 'rgba(212, 175, 55, 0.10)', color: '#D4AF37', border: 'rgba(212, 175, 55, 0.3)' },
+    'Notice':    { bg: 'rgba(96, 165, 250, 0.10)', color: '#60A5FA', border: 'rgba(96, 165, 250, 0.3)' },
+    'Update':    { bg: 'rgba(76, 175, 80, 0.10)', color: '#4CAF50', border: 'rgba(76, 175, 80, 0.3)' },
 };
 
 const actionIcons = {
@@ -30,22 +19,44 @@ const actionIcons = {
     'FIR Created': <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#4CAF50" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>,
 };
 
-const AuditLogs = () => {
+const AlertLogs = () => {
     const { t, fontFamily, fontSize } = useLanguage();
     const [search, setSearch] = useState('');
     const [catFilter, setCatFilter] = useState('All');
     const [sevFilter, setSevFilter] = useState('All');
 
-    const filtered = auditData.filter(a => {
-        const matchSearch = !search || a.action.toLowerCase().includes(search.toLowerCase()) || a.details.toLowerCase().includes(search.toLowerCase()) || a.user.toLowerCase().includes(search.toLowerCase());
-        const matchCat = catFilter === 'All' || a.cat === catFilter;
+    const [alerts, setAlerts] = useState([]);
+    const [loading, setLoading] = useState(true);
+
+    useEffect(() => {
+        const fetchAlerts = async () => {
+            try {
+                // Fetch up to 100 recent alerts for the log
+                const res = await fetchWithAuth('/api/v1/admin/alerts?page=1&page_size=100');
+                if (res.ok) {
+                    const data = await res.json();
+                    setAlerts(data.items || []);
+                }
+            } catch (err) {
+                console.error("Failed to fetch alerts", err);
+            } finally {
+                setLoading(false);
+            }
+        };
+        fetchAlerts();
+    }, []);
+
+    const filtered = alerts.filter(a => {
+        const matchSearch = !search || a.title.toLowerCase().includes(search.toLowerCase()) || a.message.toLowerCase().includes(search.toLowerCase()) || (a.officer_name && a.officer_name.toLowerCase().includes(search.toLowerCase()));
+        const matchCat = catFilter === 'All' || a.alert_type === catFilter;
         return matchSearch && matchCat;
     });
 
-    const todayCount = auditData.filter(a => a.ts.startsWith('2025-03-18')).length;
-    const criticalCount = auditData.filter(a => a.action.includes('Failed') || a.action.includes('Broadcast')).length;
+    const todayStr = new Date().toISOString().split('T')[0];
+    const todayCount = alerts.filter(a => a.created_at.startsWith(todayStr)).length;
+    const criticalCount = alerts.filter(a => a.alert_type === 'Emergency').length;
 
-    const tableHeaders = [t('timestamp'), t('action'), t('details'), t('user'), t('ipAddress'), t('category')];
+    const tableHeaders = [t('timestamp'), 'Title', 'Message', 'Sender', 'Target Audience', 'Type'];
 
     return (
         <div style={{ minHeight: '100vh', backgroundColor: colors.bgDeep, fontFamily, fontSize }}>
@@ -54,11 +65,11 @@ const AuditLogs = () => {
                 {/* Stat cards */}
                 <div className="grid grid-cols-3 gap-4">
                     {[
-                        { label: t('totalEvents'), value: auditData.length, color: colors.emerald,
+                        { label: 'Total Alerts', value: alerts.length, color: colors.emerald,
                           icon: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg> },
-                        { label: t('todayEvents'), value: todayCount, color: colors.gold,
+                        { label: 'Alerts Today', value: todayCount, color: colors.gold,
                           icon: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> },
-                        { label: t('criticalEvents'), value: criticalCount, color: '#EF4444',
+                        { label: 'Emergencies', value: criticalCount, color: '#EF4444',
                           icon: <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> },
                     ].map(s => (
                         <div key={s.label} className="stat-card">
@@ -87,9 +98,9 @@ const AuditLogs = () => {
                         />
                     </div>
                     <div>
-                        <p className="text-[10px] font-semibold uppercase mb-1" style={{ color: colors.textSub }}>{t('category')}</p>
+                        <p className="text-[10px] font-semibold uppercase mb-1" style={{ color: colors.textSub }}>Type</p>
                         <select value={catFilter} onChange={(e) => setCatFilter(e.target.value)} className="select-field text-sm py-2 px-3" style={{ minWidth: '100px' }}>
-                            {['All', 'FIR', 'Broadcast', 'Auth'].map(s => <option key={s} value={s}>{s}</option>)}
+                            {['All', 'Emergency', 'Advisory', 'Notice', 'Update'].map(s => <option key={s} value={s}>{s}</option>)}
                         </select>
                     </div>
                     <div>
@@ -101,7 +112,7 @@ const AuditLogs = () => {
                 </div>
 
                 {/* Count */}
-                <p className="text-sm" style={{ color: colors.textSub }}>{t('showing')} <strong className="text-white">{filtered.length}</strong> {t('of')} {auditData.length} {t('events')}</p>
+                <p className="text-sm" style={{ color: colors.textSub }}>Showing <strong className="text-white">{filtered.length}</strong> of {alerts.length} alerts</p>
 
                 {/* Table */}
                 <div className="rounded-xl overflow-hidden" style={{ border: `1px solid ${colors.divider}`, backgroundColor: colors.bgCard }}>
@@ -124,26 +135,32 @@ const AuditLogs = () => {
                             </tr>
                         </thead>
                         <tbody>
-                            {filtered.map((a, i) => {
-                                const tc = catColors[a.cat] || catColors['FIR'];
+                            {loading ? (
+                                <tr>
+                                    <td colSpan="6" className="text-center py-10" style={{ color: colors.textSub }}>Loading alert logs...</td>
+                                </tr>
+                            ) : filtered.length === 0 ? (
+                                <tr>
+                                    <td colSpan="6" className="text-center py-10" style={{ color: colors.textSub }}>No alerts found.</td>
+                                </tr>
+                            ) : filtered.map((a, i) => {
+                                const tc = catColors[a.alert_type] || catColors['Notice'];
+                                const tsFormatted = new Date(a.created_at).toLocaleString();
                                 return (
-                                    <tr key={i} className="transition-colors duration-200" style={{ borderBottom: `1px solid ${colors.divider}` }}
+                                    <tr key={a.id || i} className="transition-colors duration-200" style={{ borderBottom: `1px solid ${colors.divider}` }}
                                         onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = 'rgba(212, 175, 55, 0.03)'; }}
                                         onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
                                     >
-                                        <td className="px-4 py-3.5 text-xs font-mono" style={{ color: colors.textSub, borderRight: `1px solid ${colors.divider}` }}>{a.ts}</td>
+                                        <td className="px-4 py-3.5 text-xs font-mono" style={{ color: colors.textSub, borderRight: `1px solid ${colors.divider}` }}>{tsFormatted}</td>
                                         <td className="px-4 py-3.5" style={{ borderRight: `1px solid ${colors.divider}` }}>
-                                            <div className="flex items-center gap-2">
-                                                {actionIcons[a.action] || null}
-                                                <span className="text-xs font-semibold text-white">{a.action}</span>
-                                            </div>
+                                            <span className="text-xs font-bold text-white">{a.title}</span>
                                         </td>
-                                        <td className="px-4 py-3.5 text-xs" style={{ color: colors.textSub, borderRight: `1px solid ${colors.divider}` }}>{a.details}</td>
-                                        <td className="px-4 py-3.5 text-xs font-medium text-white" style={{ borderRight: `1px solid ${colors.divider}` }}>{a.user}</td>
-                                        <td className="px-4 py-3.5 text-xs font-mono" style={{ color: colors.textSub, borderRight: `1px solid ${colors.divider}` }}>{a.ip}</td>
+                                        <td className="px-4 py-3.5 text-xs" style={{ color: colors.textSub, borderRight: `1px solid ${colors.divider}` }}>{a.message}</td>
+                                        <td className="px-4 py-3.5 text-xs font-medium text-white" style={{ borderRight: `1px solid ${colors.divider}` }}>{a.officer_name || 'System'}</td>
+                                        <td className="px-4 py-3.5 text-xs" style={{ color: colors.textSub, borderRight: `1px solid ${colors.divider}` }}>{a.target_audience}</td>
                                         <td className="px-4 py-3.5">
                                             <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full" style={{ background: tc.bg, color: tc.color, border: `1px solid ${tc.border}` }}>
-                                                {a.cat}
+                                                {a.alert_type}
                                             </span>
                                         </td>
                                     </tr>
@@ -157,4 +174,4 @@ const AuditLogs = () => {
     );
 };
 
-export default AuditLogs;
+export default AlertLogs;

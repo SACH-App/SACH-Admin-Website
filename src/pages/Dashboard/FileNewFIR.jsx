@@ -5,6 +5,7 @@ import { useLanguage } from '../../LanguageContext';
 import { MapContainer, TileLayer, Marker, useMapEvents, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { fetchWithAuth } from '../../utils/api';
 
 // Fix default marker icon
 delete L.Icon.Default.prototype._getIconUrl;
@@ -22,9 +23,27 @@ const cityCoords = {
     'Sargodha': [32.0836, 72.6711], 'Sukkur': [27.7052, 68.8574], 'Larkana': [27.558, 68.2121],
 };
 
-const DraggableMarker = ({ position, setPosition }) => {
-    useMapEvents({ click(e) { setPosition([e.latlng.lat, e.latlng.lng]); } });
-    return <Marker position={position} draggable eventHandlers={{ dragend: (e) => { const p = e.target.getLatLng(); setPosition([p.lat, p.lng]); } }} />;
+const DraggableMarker = ({ position, setPosition, onMove }) => {
+    useMapEvents({
+        click(e) {
+            const lat = e.latlng.lat, lng = e.latlng.lng;
+            setPosition([lat, lng]);
+            if (onMove) onMove(lat, lng);
+        }
+    });
+    return (
+        <Marker
+            position={position}
+            draggable
+            eventHandlers={{
+                dragend: (e) => {
+                    const p = e.target.getLatLng();
+                    setPosition([p.lat, p.lng]);
+                    if (onMove) onMove(p.lat, p.lng);
+                }
+            }}
+        />
+    );
 };
 
 const RecenterMap = ({ center }) => {
@@ -72,6 +91,9 @@ const FileNewFIR = () => {
     const [evidenceFiles, setEvidenceFiles] = useState([]);
     const fileInputRef = useRef(null);
     const [submitted, setSubmitted] = useState(false);
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [submittedFir, setSubmittedFir] = useState(null);
+    const [submitError, setSubmitError] = useState('');
 
     const resetForm = () => {
         setStep(0); setSlideDir('right'); setErrors({}); setShaking(false);
@@ -91,7 +113,8 @@ const FileNewFIR = () => {
             if (!validators.required(cnicNumber)) e.cnicNumber = 'CNIC is required';
             else if (!validators.cnic(cnicNumber)) e.cnicNumber = 'Use format: XXXXX-XXXXXXX-X';
             { const phoneDigits = phone.replace(/[^\d]/g, ''); if (phoneDigits.length < 3) e.phone = 'Phone number is required'; else if (!/^923\d{9}$/.test(phoneDigits)) e.phone = t('phoneFormatPk'); }
-            if (email && !validators.email(email)) e.email = 'Enter a valid email address';
+            if (!validators.required(email)) e.email = 'Email address is required';
+            else if (!validators.email(email)) e.email = 'Enter a valid email address';
         } else if (s === 1) {
             if (!validators.required(address)) e.address = 'Street address is required';
             if (!validators.required(city)) e.city = 'City is required';
@@ -108,12 +131,63 @@ const FileNewFIR = () => {
     };
 
     const triggerShake = () => { setShaking(true); setTimeout(() => setShaking(false), 500); };
-    const goNext = () => {
+    const goNext = async () => {
         const v = validateStep(step);
         setErrors(v);
         if (Object.keys(v).length > 0) { triggerShake(); return; }
         if (step < 3) { setSlideDir('right'); setStep(s => s + 1); setErrors({}); }
-        else { setSubmitted(true); }
+        else {
+            setIsSubmitting(true);
+            setSubmitError('');
+            try {
+                const categoryMap = {
+                    'Theft': 'theft', 'Robbery': 'robbery', 'Assault / Violence': 'assault',
+                    'Fraud / Scam': 'fraud', 'Cybercrime': 'cybercrime', 'Harassment': 'harassment',
+                    'Murder': 'murder', 'Kidnapping': 'kidnapping',
+                    'Domestic Violence': 'domestic_violence', 'Other': 'other'
+                };
+                const effectiveCat = category === 'Other' ? customCategory : category;
+                const backendCategory = categoryMap[effectiveCat] || 'other';
+                const incidentLocation = `${address}, ${district}, ${city} [${markerPos[0].toFixed(6)},${markerPos[1].toFixed(6)}]`;
+
+                const payload = {
+                    title: effectiveCat || 'Incident Report',
+                    description,
+                    citizen_cnic: cnicNumber,
+                    citizen_name: fullName,
+                    citizen_phone: phone,
+                    citizen_email: email,
+                    citizen_gender: gender || undefined,
+                    citizen_dob: dob || undefined,
+                    incident_date: incidentDate
+                        ? new Date(`${incidentDate}T${incidentTime || '00:00'}:00Z`).toISOString()
+                        : undefined,
+                    incident_location: incidentLocation,
+                    category: backendCategory,
+                    priority: 'medium',
+                    latitude: markerPos[0],
+                    longitude: markerPos[1],
+                };
+
+                const res = await fetchWithAuth('/api/v1/admin/firs', {
+                    method: 'POST',
+                    body: JSON.stringify(payload),
+                });
+
+                if (!res.ok) {
+                    const errData = await res.json().catch(() => ({}));
+                    throw new Error(errData.detail || `Server error: ${res.status}`);
+                }
+
+                const createdFir = await res.json();
+                setSubmittedFir(createdFir);
+                setSubmitted(true);
+            } catch (err) {
+                setSubmitError(err.message || 'Failed to submit FIR. Please try again.');
+            } finally {
+                setIsSubmitting(false);
+            }
+        }
     };
     const goPrev = () => { if (step > 0) { setSlideDir('left'); setStep(s => s - 1); setErrors({}); } };
     const clearError = (field) => { if (errors[field]) setErrors(prev => ({ ...prev, [field]: undefined })); };
@@ -124,6 +198,67 @@ const FileNewFIR = () => {
     const handleCityChange = (val) => {
         setCity(val); setDistrict(''); clearError('city');
         if (cityCoords[val]) { setMapCenter(cityCoords[val]); setMarkerPos(cityCoords[val]); }
+    };
+
+    const performReverseGeocoding = async (lat, lng) => {
+        try {
+            const response = await fetch(
+                `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json&accept-language=en`
+            );
+            if (!response.ok) return;
+            const data = await response.json();
+            const addr = data.address || {};
+
+            const street =
+                addr.road || addr.suburb || addr.neighbourhood ||
+                addr.amenity || addr.village ||
+                (data.display_name || '').split(',')[0] ||
+                'Incident Location';
+
+            const cityVal  = addr.city || addr.town || addr.village || addr.county || '';
+            const distVal  = addr.county || addr.suburb || addr.city_district || '';
+
+            setAddress(street);
+
+            const matchedCity = cities.find(c =>
+                cityVal.toLowerCase().includes(c.toLowerCase()) ||
+                c.toLowerCase().includes(cityVal.toLowerCase())
+            );
+
+            if (matchedCity) {
+                setCity(matchedCity);
+                if (cityCoords[matchedCity]) setMapCenter(cityCoords[matchedCity]);
+                const districtsList = cityDistricts[matchedCity] || [];
+                const matchDist =
+                    districtsList.find(d =>
+                        distVal.toLowerCase().includes(d.toLowerCase()) ||
+                        d.toLowerCase().includes(distVal.toLowerCase())
+                    ) || districtsList[0] || '';
+                setDistrict(matchDist);
+            } else {
+                setCity('Islamabad');
+                setDistrict('Islamabad Capital Territory');
+            }
+        } catch (err) {
+            console.error('Reverse geocoding error:', err);
+        }
+    };
+
+    const handleUseGps = () => {
+        if (!navigator.geolocation) {
+            alert('Geolocation is not supported by your browser.');
+            return;
+        }
+        navigator.geolocation.getCurrentPosition(
+            (pos) => {
+                const lat = pos.coords.latitude;
+                const lng = pos.coords.longitude;
+                setMarkerPos([lat, lng]);
+                setMapCenter([lat, lng]);
+                performReverseGeocoding(lat, lng);
+            },
+            () => alert('Could not get your current location. Please select manually on the map.')
+        );
     };
 
     const toggleVoice = () => {
@@ -215,7 +350,7 @@ const FileNewFIR = () => {
                         {err('phone')}
                     </div>
                     <div>
-                        <label className="field-label">{t('emailAddress')}</label>
+                        <label className="field-label">{t('emailAddress')} <span className="required">*</span></label>
                         <input id="fir-email" type="email" value={email} onChange={(e) => { setEmail(e.target.value); clearError('email'); }} placeholder="ahmed.khan@email.com" className={`input-field ${ec('email')}`} />
                         {err('email')}
                     </div>
@@ -244,6 +379,53 @@ const FileNewFIR = () => {
             <h3 className="text-xl font-bold text-white mb-1">{t('locationDetails')}</h3>
             <p className="text-sm mb-6" style={{ color: colors.textSub }}>{t('provideLocationInfo')}</p>
             <div className="space-y-5">
+                {/* Map — drag or click pin to auto-fill location */}
+                <div>
+                    <div className="flex items-center justify-between mb-2">
+                        <label className="field-label mb-0">Pin Incident Location <span className="required">*</span></label>
+                        <button
+                            type="button"
+                            onClick={handleUseGps}
+                            className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg cursor-pointer transition-all duration-200"
+                            style={{ background: 'rgba(212,175,55,0.1)', border: '1px solid rgba(212,175,55,0.35)', color: colors.gold }}
+                            onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(212,175,55,0.2)'; }}
+                            onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(212,175,55,0.1)'; }}
+                        >
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                                <circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"/>
+                            </svg>
+                            Use My GPS
+                        </button>
+                    </div>
+                    <div className="rounded-xl overflow-hidden" style={{ height: '240px', border: `1.5px solid ${colors.divider}` }}>
+                        <MapContainer center={mapCenter} zoom={6} style={{ height: '100%', width: '100%' }} scrollWheelZoom={true}>
+                            <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution='&copy; OpenStreetMap' />
+                            <DraggableMarker
+                                position={markerPos}
+                                setPosition={setMarkerPos}
+                                onMove={performReverseGeocoding}
+                            />
+                            <RecenterMap center={mapCenter} />
+                        </MapContainer>
+                    </div>
+                    <p className="text-xs mt-1.5" style={{ color: colors.textSub }}>
+                        📍 Click on the map or drag the pin — address fields will auto-fill
+                    </p>
+                </div>
+
+                {/* Auto-filled location badge */}
+                {address && (
+                    <div className="flex items-center gap-2 px-3 py-2 rounded-lg animate-fade-in" style={{ background: 'rgba(1,118,58,0.08)', border: '1px solid rgba(1,118,58,0.25)' }}>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={colors.green} strokeWidth="2" className="shrink-0">
+                            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>
+                        </svg>
+                        <span className="text-xs font-medium" style={{ color: colors.green }}>
+                            {address}{district ? `, ${district}` : ''}{city ? `, ${city}` : ''}
+                            <span style={{ color: colors.textSub }}> [{markerPos[0].toFixed(5)}, {markerPos[1].toFixed(5)}]</span>
+                        </span>
+                    </div>
+                )}
+
                 <div>
                     <label className="field-label">{t('streetAddress')} <span className="required">*</span></label>
                     <input id="fir-address" type="text" value={address} onChange={(e) => { setAddress(e.target.value); clearError('address'); }} placeholder={t('enterCompleteAddress')} className={`input-field ${ec('address')}`} />
@@ -266,13 +448,6 @@ const FileNewFIR = () => {
                         </select>
                         {err('district')}
                     </div>
-                </div>
-                <div className="rounded-xl overflow-hidden" style={{ height: '220px', border: `1.5px solid ${colors.divider}` }}>
-                    <MapContainer center={mapCenter} zoom={6} style={{ height: '100%', width: '100%' }} scrollWheelZoom={true}>
-                        <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution='&copy; OpenStreetMap' />
-                        <DraggableMarker position={markerPos} setPosition={setMarkerPos} />
-                        <RecenterMap center={mapCenter} />
-                    </MapContainer>
                 </div>
             </div>
         </div>
@@ -369,10 +544,17 @@ const FileNewFIR = () => {
                         <div className="grid grid-cols-2 gap-3 text-sm">
                             {fullName && <div><span className="text-xs" style={{ color: colors.textSub }}>{t('name')}</span><p className="text-white font-medium">{fullName}</p></div>}
                             {cnicNumber && <div><span className="text-xs" style={{ color: colors.textSub }}>{t('cnic')}</span><p className="text-white font-medium">{cnicNumber}</p></div>}
-                            {city && <div><span className="text-xs" style={{ color: colors.textSub }}>{t('city')}</span><p className="text-white font-medium">{city}</p></div>}
-                            {district && <div><span className="text-xs" style={{ color: colors.textSub }}>{t('district')}</span><p className="text-white font-medium">{district}</p></div>}
                             {category && <div><span className="text-xs" style={{ color: colors.textSub }}>{t('category')}</span><p className="text-white font-medium">{category === 'Other' ? customCategory || 'Other' : category}</p></div>}
                             {incidentDate && <div><span className="text-xs" style={{ color: colors.textSub }}>{t('date')}</span><p className="text-white font-medium">{incidentDate}</p></div>}
+                            {address && (
+                                <div className="col-span-2">
+                                    <span className="text-xs" style={{ color: colors.textSub }}>Incident Location</span>
+                                    <p className="text-white font-medium text-xs mt-0.5" style={{ color: colors.green }}>
+                                        {address}{district ? `, ${district}` : ''}{city ? `, ${city}` : ''}
+                                        <span style={{ color: colors.textSub }}> [{markerPos[0].toFixed(6)},{markerPos[1].toFixed(6)}]</span>
+                                    </p>
+                                </div>
+                            )}
                             {evidenceFiles.length > 0 && <div><span className="text-xs" style={{ color: colors.textSub }}>Evidence</span><p className="text-white font-medium">{evidenceFiles.length} {t('filesSelected')}</p></div>}
                         </div>
                     </div>
@@ -381,8 +563,7 @@ const FileNewFIR = () => {
         </div>
     );
 
-    if (submitted) {
-        const firId = `FIR-2025-${Math.floor(10000 + Math.random() * 89999)}`;
+    if (submitted && submittedFir) {
         return (
             <div className="flex items-center justify-center" style={{ height: '100%', fontFamily, fontSize }}>
                 <div className="card p-10 max-w-md text-center animate-scale-in">
@@ -391,11 +572,13 @@ const FileNewFIR = () => {
                     </div>
                     <h2 className="text-2xl font-extrabold text-white mb-2">{t('eFIRSubmitted')}</h2>
                     <p className="text-sm mb-5 leading-relaxed" style={{ color: colors.textSub }}>{t('complaintFiled')}</p>
-                    <div className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl mb-6" style={{ background: 'rgba(212, 175, 55, 0.08)', border: '1px solid rgba(212, 175, 55, 0.3)' }}>
+                    <div className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl mb-3" style={{ background: 'rgba(212, 175, 55, 0.08)', border: '1px solid rgba(212, 175, 55, 0.3)' }}>
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={colors.gold} strokeWidth="2"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/></svg>
-                        <span className="font-bold tracking-wider" style={{ color: colors.gold }}>{firId}</span>
+                        <span className="font-bold tracking-wider" style={{ color: colors.gold }}>{submittedFir.tracking_number}</span>
                     </div>
-                    <br />
+                    <p className="text-xs mb-6" style={{ color: colors.textSub }}>
+                        Filed for <span style={{ color: colors.textPrimary, fontWeight: 600 }}>{fullName}</span> · CNIC {cnicNumber}
+                    </p>
                     <button onClick={() => { resetForm(); navigate('/dashboard'); }} className="btn-primary mt-2">{t('viewDashboard')}</button>
                 </div>
             </div>
@@ -412,13 +595,26 @@ const FileNewFIR = () => {
                     <div className="card p-8" key={step}>{stepContent[step]()}</div>
                 </div>
             </div>
-            <div className="fir-form-footer">
-                <button onClick={goPrev} className="px-6 py-2.5 rounded-lg text-sm font-semibold transition-all duration-200 cursor-pointer" style={{ border: `1px solid ${colors.divider}`, background: 'transparent', color: colors.textSub }} onMouseEnter={(e) => { e.currentTarget.style.borderColor = colors.gold; e.currentTarget.style.color = colors.gold; }} onMouseLeave={(e) => { e.currentTarget.style.borderColor = colors.divider; e.currentTarget.style.color = colors.textSub; }}>
+            <div className="fir-form-footer" style={{ flexDirection: 'column', gap: '8px' }}>
+                {submitError && (
+                    <p className="text-xs text-center w-full" style={{ color: '#EF4444' }}>
+                        ⚠ {submitError}
+                    </p>
+                )}
+                <div className="flex items-center justify-between w-full">
+                <button onClick={goPrev} disabled={isSubmitting} className="px-6 py-2.5 rounded-lg text-sm font-semibold transition-all duration-200 cursor-pointer" style={{ border: `1px solid ${colors.divider}`, background: 'transparent', color: colors.textSub, opacity: isSubmitting ? 0.5 : 1 }} onMouseEnter={(e) => { if (!isSubmitting) { e.currentTarget.style.borderColor = colors.gold; e.currentTarget.style.color = colors.gold; } }} onMouseLeave={(e) => { e.currentTarget.style.borderColor = colors.divider; e.currentTarget.style.color = colors.textSub; }}>
                     {step === 0 ? t('cancel') : t('back')}
                 </button>
-                <button id="btn-next-step" onClick={goNext} className="px-8 py-2.5 rounded-lg text-sm font-bold text-white transition-all duration-300 cursor-pointer flex items-center gap-2" style={{ background: gradients.greenBtn, border: 'none', boxShadow: shadows.greenBtn }} onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = shadows.greenBtnHover; }} onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = shadows.greenBtn; }}>
-                    {step === 3 ? (<><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>{t('submitSecureFIR')}</>) : t('nextStep')}
+                <button id="btn-next-step" onClick={goNext} disabled={isSubmitting} className="px-8 py-2.5 rounded-lg text-sm font-bold text-white transition-all duration-300 cursor-pointer flex items-center gap-2" style={{ background: gradients.greenBtn, border: 'none', boxShadow: shadows.greenBtn, opacity: isSubmitting ? 0.7 : 1 }} onMouseEnter={(e) => { if (!isSubmitting) { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.boxShadow = shadows.greenBtnHover; } }} onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = shadows.greenBtn; }}>
+                    {step === 3 ? (
+                        isSubmitting ? (
+                            <><svg className="animate-spin" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10" strokeOpacity="0.25"/><path d="M12 2a10 10 0 0 1 10 10" /></svg>Submitting...</>
+                        ) : (
+                            <><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>{t('submitSecureFIR')}</>
+                        )
+                    ) : t('nextStep')}
                 </button>
+                </div>
             </div>
 
             {/* Custom Category Modal */}
