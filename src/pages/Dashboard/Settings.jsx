@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { colors, officer } from '../../theme';
 import { useLanguage } from '../../LanguageContext';
+import { fetchWithAuth } from '../../utils/api';
 
 const Toggle = ({ enabled, onToggle }) => (
     <button
@@ -22,31 +23,113 @@ const Toggle = ({ enabled, onToggle }) => (
 const Settings = () => {
     const { t, fontFamily, fontSize, toggleLang, isUrdu } = useLanguage();
 
-    // Notification toggles
-    const [newFirAlerts, setNewFirAlerts] = useState(true);
-    const [firStatusUpdates, setFirStatusUpdates] = useState(true);
-    const [broadcastAlerts, setBroadcastAlerts] = useState(true);
-    const [loginAlerts, setLoginAlerts] = useState(false);
-    const [emailDigest, setEmailDigest] = useState(true);
+    const [showPasswordModal, setShowPasswordModal] = useState(false);
+    const [passwordError, setPasswordError] = useState('');
 
-    // Appearance toggles
-    const [compactMode, setCompactMode] = useState(false);
-    const [showAnimations, setShowAnimations] = useState(true);
-    const [highContrast, setHighContrast] = useState(false);
+    const handleChangePassword = async (current_password, new_password) => {
+        try {
+            const res = await fetchWithAuth('/api/v1/user/change-password', {
+                method: 'PUT',
+                body: JSON.stringify({ current_password, new_password })
+            });
+            if (res.ok) {
+                setShowPasswordModal(false);
+                alert("Password successfully changed!");
+            } else {
+                const err = await res.json().catch(() => ({}));
+                alert(err.detail || 'Failed to change password');
+            }
+        } catch (err) {
+            console.error('Password change error:', err);
+            alert('Network error');
+        }
+    };
 
-    // Data & Privacy toggles
-    const [activityLogging, setActivityLogging] = useState(true);
-    const [autoLock, setAutoLock] = useState(true);
-    const [shareAnalytics, setShareAnalytics] = useState(false);
+    // User profile state
+    const [currentUser, setCurrentUser] = useState(null);
+    const [editData, setEditData] = useState({ email: '', phone: '', full_name: '' });
 
-    // Session timeout (dropdown)
-    const [sessionTimeout, setSessionTimeout] = useState('30');
+    useEffect(() => {
+        fetchWithAuth('/api/v1/admin/me')
+            .then(res => res.ok ? res.json() : null)
+            .then(data => {
+                if (data) {
+                    setCurrentUser(data);
+                    setEditData({ email: data.email || '', phone: data.phone || '', full_name: data.full_name || '' });
+                }
+            })
+            .catch(console.error);
+    }, []);
 
     // Save confirmation
     const [saved, setSaved] = useState(false);
-    const handleSave = () => {
-        setSaved(true);
-        setTimeout(() => setSaved(false), 2500);
+    const [saving, setSaving] = useState(false);
+    
+    const handleSave = async () => {
+        setSaving(true);
+        try {
+            const res = await fetchWithAuth('/api/v1/admin/me', {
+                method: 'PUT',
+                body: JSON.stringify({
+                    full_name: editData.full_name,
+                    email: editData.email,
+                    phone: editData.phone
+                })
+            });
+            if (res.ok) {
+                const updated = await res.json();
+                setCurrentUser(updated);
+                localStorage.setItem('sach_user', JSON.stringify(updated));
+                setSaved(true);
+                setTimeout(() => setSaved(false), 2500);
+            }
+        } catch (err) {
+            console.error('Error saving profile:', err);
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const PasswordModal = ({ onClose, onSave }) => {
+        const [current, setCurrent] = useState('');
+        const [newPass, setNewPass] = useState('');
+        const [confirm, setConfirm] = useState('');
+        const [error, setError] = useState('');
+
+        const handleSave = () => {
+            if (!current || !newPass || !confirm) {
+                setError('All fields are required');
+                return;
+            }
+            if (newPass !== confirm) {
+                setError('New password and confirm password do not match');
+                return;
+            }
+            onSave(current, newPass);
+        };
+
+        return (
+            <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ backgroundColor: 'rgba(0,0,0,0.7)' }} onClick={onClose}>
+                <div className="w-[420px] rounded-xl p-6" style={{ backgroundColor: colors.bgCard, border: `1px solid ${colors.divider}` }} onClick={e => e.stopPropagation()}>
+                    <h3 className="text-lg font-bold text-white mb-4">Change Password</h3>
+                    {error && <p className="text-xs mb-3" style={{ color: '#DC2626' }}>{error}</p>}
+                    
+                    <p className="text-[10px] uppercase tracking-wider mb-1" style={{ color: colors.textSub }}>Current Password</p>
+                    <input type="password" value={current} onChange={e => setCurrent(e.target.value)} className="w-full text-sm p-2 mb-3 rounded outline-none" style={{ backgroundColor: colors.inputBg, border: `1px solid ${colors.divider}`, color: 'white' }} />
+                    
+                    <p className="text-[10px] uppercase tracking-wider mb-1" style={{ color: colors.textSub }}>New Password</p>
+                    <input type="password" value={newPass} onChange={e => setNewPass(e.target.value)} className="w-full text-sm p-2 mb-3 rounded outline-none" style={{ backgroundColor: colors.inputBg, border: `1px solid ${colors.divider}`, color: 'white' }} />
+
+                    <p className="text-[10px] uppercase tracking-wider mb-1" style={{ color: colors.textSub }}>Confirm New Password</p>
+                    <input type="password" value={confirm} onChange={e => setConfirm(e.target.value)} className="w-full text-sm p-2 mb-4 rounded outline-none" style={{ backgroundColor: colors.inputBg, border: `1px solid ${colors.divider}`, color: 'white' }} />
+
+                    <div className="flex items-center justify-end gap-3 mt-4">
+                        <button onClick={onClose} className="px-5 py-2 rounded-lg text-sm font-semibold cursor-pointer" style={{ background: 'transparent', border: `1px solid ${colors.divider}`, color: colors.textSub }}>Cancel</button>
+                        <button onClick={handleSave} className="px-5 py-2 rounded-lg text-sm font-bold text-white cursor-pointer" style={{ background: `linear-gradient(135deg, ${colors.green}, ${colors.greenDark})`, border: 'none' }}>Update Password</button>
+                    </div>
+                </div>
+            </div>
+        );
     };
 
     const SectionCard = ({ icon, title, children, badge }) => (
@@ -64,23 +147,31 @@ const Settings = () => {
         </div>
     );
 
-    const InfoRow = ({ label, value, editable }) => (
-        <div className="flex items-center py-3" style={{ borderBottom: `1px solid ${colors.divider}` }}>
-            <span className="w-40 text-sm" style={{ color: colors.textSub }}>{label}</span>
-            <span className="flex-1 text-sm font-medium text-white">{value}</span>
-            {editable && <button className="text-xs font-semibold cursor-pointer bg-transparent border-none" style={{ color: colors.gold }}>{t('edit')}</button>}
-        </div>
-    );
-
-    const NotifRow = ({ label, desc, enabled, onToggle }) => (
-        <div className="flex items-center justify-between py-4" style={{ borderBottom: `1px solid ${colors.divider}` }}>
-            <div className="flex-1 mr-4">
-                <p className="text-sm font-semibold text-white">{label}</p>
-                <p className="text-xs mt-0.5" style={{ color: colors.textSub }}>{desc}</p>
+    const InfoRow = ({ label, value, editable, fieldKey }) => {
+        const [isEditing, setIsEditing] = useState(false);
+        return (
+            <div className="flex items-center py-3" style={{ borderBottom: `1px solid ${colors.divider}` }}>
+                <span className="w-40 text-sm" style={{ color: colors.textSub }}>{label}</span>
+                {isEditing && editable ? (
+                    <input
+                        type="text"
+                        value={editData[fieldKey]}
+                        onChange={(e) => setEditData({ ...editData, [fieldKey]: e.target.value })}
+                        className="flex-1 text-sm bg-transparent outline-none text-white"
+                        style={{ borderBottom: `1px solid ${colors.gold}` }}
+                        autoFocus
+                    />
+                ) : (
+                    <span className="flex-1 text-sm font-medium text-white">{value}</span>
+                )}
+                {editable && (
+                    <button onClick={() => setIsEditing(!isEditing)} className="text-xs font-semibold cursor-pointer bg-transparent border-none" style={{ color: colors.gold }}>
+                        {isEditing ? 'Done' : t('edit')}
+                    </button>
+                )}
             </div>
-            <Toggle enabled={enabled} onToggle={onToggle} />
-        </div>
-    );
+        );
+    };
 
     return (
         <div style={{ minHeight: '100vh', backgroundColor: colors.bgDeep, fontFamily, fontSize }}>
@@ -92,12 +183,12 @@ const Settings = () => {
                     title={t('officerProfile')}
                 >
                     <div>
-                        <InfoRow label={t('fullName')} value={officer.name} />
-                        <InfoRow label={t('badgeNumber')} value={officer.badge} />
-                        <InfoRow label={t('rank')} value={officer.rank} />
-                        <InfoRow label={t('emailAddress')} value="ali.khan@punjabpolice.gov.pk" editable />
-                        <InfoRow label={t('phoneNumber')} value="+92 300 1234567" editable />
-                        <InfoRow label={t('dateOfJoining')} value="March 15, 2018" />
+                        <InfoRow label={t('fullName')} value={currentUser?.full_name || officer.name} />
+                        <InfoRow label={t('badgeNumber')} value={currentUser?.badge_number || officer.badge} />
+                        <InfoRow label={t('rank')} value={currentUser?.rank || officer.rank} />
+                        <InfoRow label={t('emailAddress')} value={editData.email || "ali.khan@punjabpolice.gov.pk"} editable fieldKey="email" />
+                        <InfoRow label={t('phoneNumber')} value={editData.phone || "+92 300 1234567"} editable fieldKey="phone" />
+                        <InfoRow label={t('dateOfJoining')} value={currentUser?.created_at ? new Date(currentUser.created_at).toLocaleDateString() : "March 15, 2018"} />
                     </div>
                 </SectionCard>
 
@@ -107,9 +198,9 @@ const Settings = () => {
                     title={t('jurisdictionAssignment')}
                 >
                     <div>
-                        <InfoRow label={t('city')} value={officer.city} />
-                        <InfoRow label={t('district')} value={officer.district} />
-                        <InfoRow label={t('policeStation')} value="Central Police Station" />
+                        <InfoRow label={t('city')} value={currentUser?.city || officer.city} />
+                        <InfoRow label={t('district')} value={currentUser?.district || officer.district} />
+                        <InfoRow label={t('policeStation')} value={currentUser?.station_name || "Central Police Station"} />
                     </div>
                     <p className="text-xs mt-4" style={{ color: colors.textSub }}>{t('jurisdictionNote')}</p>
                 </SectionCard>
@@ -121,7 +212,7 @@ const Settings = () => {
                 >
                     <div>
                         {/* Language toggle */}
-                        <div className="flex items-center justify-between py-4" style={{ borderBottom: `1px solid ${colors.divider}` }}>
+                        <div className="flex items-center justify-between py-4">
                             <div className="flex-1 mr-4">
                                 <p className="text-sm font-semibold text-white">{t('languageToggle')}</p>
                                 <p className="text-xs mt-0.5" style={{ color: colors.textSub }}>{t('languageToggleDesc')}</p>
@@ -134,23 +225,6 @@ const Settings = () => {
                                 {isUrdu ? 'English' : 'اردو'}
                             </button>
                         </div>
-                        <NotifRow label={t('compactMode')} desc={t('compactModeDesc')} enabled={compactMode} onToggle={() => setCompactMode(!compactMode)} />
-                        <NotifRow label={t('showAnimations')} desc={t('showAnimationsDesc')} enabled={showAnimations} onToggle={() => setShowAnimations(!showAnimations)} />
-                        <NotifRow label={t('highContrast')} desc={t('highContrastDesc')} enabled={highContrast} onToggle={() => setHighContrast(!highContrast)} />
-                    </div>
-                </SectionCard>
-
-                {/* Notification Preferences */}
-                <SectionCard
-                    icon={<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={colors.green} strokeWidth="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>}
-                    title={t('notificationPreferences')}
-                >
-                    <div>
-                        <NotifRow label={t('newFirAlerts')} desc={t('newFirAlertsDesc')} enabled={newFirAlerts} onToggle={() => setNewFirAlerts(!newFirAlerts)} />
-                        <NotifRow label={t('firStatusUpdates')} desc={t('firStatusUpdatesDesc')} enabled={firStatusUpdates} onToggle={() => setFirStatusUpdates(!firStatusUpdates)} />
-                        <NotifRow label={t('broadcastAlerts')} desc={t('broadcastAlertsDesc')} enabled={broadcastAlerts} onToggle={() => setBroadcastAlerts(!broadcastAlerts)} />
-                        <NotifRow label={t('loginAlerts')} desc={t('loginAlertsDesc')} enabled={loginAlerts} onToggle={() => setLoginAlerts(!loginAlerts)} />
-                        <NotifRow label={t('emailDigest')} desc={t('emailDigestDesc')} enabled={emailDigest} onToggle={() => setEmailDigest(!emailDigest)} />
                     </div>
                 </SectionCard>
 
@@ -159,86 +233,20 @@ const Settings = () => {
                     icon={<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={colors.green} strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>}
                     title={t('security')}
                 >
-                    <div className="flex items-center justify-between py-3" style={{ borderBottom: `1px solid ${colors.divider}` }}>
+                    <div className="flex items-center justify-between py-3">
                         <div>
                             <p className="text-sm font-semibold text-white">{t('changePassword')}</p>
-                            <p className="text-xs mt-0.5" style={{ color: colors.textSub }}>{t('lastChanged')}</p>
+                            <p className="text-xs mt-0.5" style={{ color: colors.textSub }}>Update your account password</p>
                         </div>
-                        <button className="text-xs font-semibold px-4 py-2 rounded-lg cursor-pointer transition-all duration-200" style={{ border: `1px solid ${colors.divider}`, background: 'transparent', color: colors.textSub }}
+                        <button 
+                            onClick={() => setShowPasswordModal(true)}
+                            className="text-xs font-semibold px-4 py-2 rounded-lg cursor-pointer transition-all duration-200" 
+                            style={{ border: `1px solid ${colors.divider}`, background: 'transparent', color: colors.textSub }}
                             onMouseEnter={(e) => { e.currentTarget.style.borderColor = colors.gold; e.currentTarget.style.color = colors.gold; }}
                             onMouseLeave={(e) => { e.currentTarget.style.borderColor = colors.divider; e.currentTarget.style.color = colors.textSub; }}
                         >
                             {t('update')}
                         </button>
-                    </div>
-                    <div className="flex items-center justify-between py-3" style={{ borderBottom: `1px solid ${colors.divider}` }}>
-                        <div>
-                            <p className="text-sm font-semibold text-white">{t('twoFactor')}</p>
-                            <p className="text-xs mt-0.5" style={{ color: colors.textSub }}>{t('twoFactorDesc')}</p>
-                        </div>
-                        <Toggle enabled={false} onToggle={() => {}} />
-                    </div>
-                    {/* Session timeout */}
-                    <div className="flex items-center justify-between py-3">
-                        <div>
-                            <p className="text-sm font-semibold text-white">{t('sessionTimeout')}</p>
-                            <p className="text-xs mt-0.5" style={{ color: colors.textSub }}>{t('sessionTimeoutDesc')}</p>
-                        </div>
-                        <select
-                            value={sessionTimeout}
-                            onChange={(e) => setSessionTimeout(e.target.value)}
-                            className="text-sm py-1.5 px-3 rounded-lg outline-none cursor-pointer"
-                            style={{ backgroundColor: colors.inputBg, border: `1px solid ${colors.divider}`, color: 'white' }}
-                        >
-                            <option value="15">15 min</option>
-                            <option value="30">30 min</option>
-                            <option value="60">1 hour</option>
-                            <option value="120">2 hours</option>
-                            <option value="never">{t('never')}</option>
-                        </select>
-                    </div>
-                </SectionCard>
-
-                {/* Data & Privacy */}
-                <SectionCard
-                    icon={<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={colors.green} strokeWidth="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>}
-                    title={t('dataPrivacy')}
-                >
-                    <div>
-                        <NotifRow label={t('activityLogging')} desc={t('activityLoggingDesc')} enabled={activityLogging} onToggle={() => setActivityLogging(!activityLogging)} />
-                        <NotifRow label={t('autoLock')} desc={t('autoLockDesc')} enabled={autoLock} onToggle={() => setAutoLock(!autoLock)} />
-                        <NotifRow label={t('shareAnalytics')} desc={t('shareAnalyticsDesc')} enabled={shareAnalytics} onToggle={() => setShareAnalytics(!shareAnalytics)} />
-                    </div>
-                    <div className="mt-4 flex gap-3">
-                        <button className="text-xs font-semibold px-4 py-2 rounded-lg cursor-pointer transition-all duration-200"
-                            style={{ border: `1px solid ${colors.divider}`, background: 'transparent', color: colors.textSub }}
-                            onMouseEnter={(e) => { e.currentTarget.style.borderColor = colors.gold; e.currentTarget.style.color = colors.gold; }}
-                            onMouseLeave={(e) => { e.currentTarget.style.borderColor = colors.divider; e.currentTarget.style.color = colors.textSub; }}
-                        >{t('exportData')}</button>
-                        <button className="text-xs font-semibold px-4 py-2 rounded-lg cursor-pointer transition-all duration-200"
-                            style={{ border: `1px solid rgba(220, 38, 38, 0.3)`, background: 'transparent', color: 'rgba(220, 38, 38, 0.7)' }}
-                            onMouseEnter={(e) => { e.currentTarget.style.borderColor = colors.red; e.currentTarget.style.color = colors.red; }}
-                            onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'rgba(220, 38, 38, 0.3)'; e.currentTarget.style.color = 'rgba(220, 38, 38, 0.7)'; }}
-                        >{t('clearCache')}</button>
-                    </div>
-                </SectionCard>
-
-                {/* About */}
-                <SectionCard
-                    icon={<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={colors.green} strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>}
-                    title={t('about')}
-                    badge="v2.01"
-                >
-                    <div>
-                        <InfoRow label={t('version')} value="2.01 (PK)" />
-                        <InfoRow label={t('platform')} value="SACH Admin Portal" />
-                        <InfoRow label={t('buildDate')} value="March 15, 2026" />
-                        <InfoRow label={t('serverRegion')} value="Asia South (Karachi)" />
-                    </div>
-                    <div className="mt-4 flex gap-4 text-xs" style={{ color: colors.textSub }}>
-                        <span className="cursor-pointer gold-hover">{t('privacyPolicy')}</span>
-                        <span className="cursor-pointer gold-hover">{t('termsOfService')}</span>
-                        <span className="cursor-pointer gold-hover">{t('helpCenter')}</span>
                     </div>
                 </SectionCard>
 
@@ -251,7 +259,7 @@ const Settings = () => {
                         onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; }}
                     >
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
-                        {t('saveChanges')}
+                        {saving ? 'Saving...' : t('saveChanges')}
                     </button>
                     {saved && (
                         <span className="text-sm font-semibold flex items-center gap-1.5 animate-fade-in" style={{ color: colors.emerald }}>
@@ -261,6 +269,13 @@ const Settings = () => {
                     )}
                 </div>
             </div>
+
+            {showPasswordModal && (
+                <PasswordModal
+                    onClose={() => setShowPasswordModal(false)}
+                    onSave={handleChangePassword}
+                />
+            )}
         </div>
     );
 };

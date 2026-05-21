@@ -2,6 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { colors, gradients, officer } from '../../theme';
 import { useLanguage } from '../../LanguageContext';
+import { fetchWithAuth } from '../../utils/api';
 
 const ProfilePage = () => {
     const navigate = useNavigate();
@@ -15,6 +16,18 @@ const ProfilePage = () => {
             return null;
         }
     });
+
+    React.useEffect(() => {
+        fetchWithAuth('/api/v1/admin/me')
+            .then(res => res.ok ? res.json() : null)
+            .then(data => {
+                if(data) {
+                    setCurrentUser(data);
+                    localStorage.setItem('sach_user', JSON.stringify(data));
+                }
+            })
+            .catch(err => console.error('Error fetching profile:', err));
+    }, []);
 
     const userDisplayName = currentUser ? `${currentUser.rank || ''} ${currentUser.full_name}`.trim() : officer.name;
     const userMonogram = currentUser && currentUser.full_name
@@ -116,11 +129,11 @@ const ProfilePage = () => {
 
                     <SectionCard
                         icon={<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={colors.green} strokeWidth="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>}
-                        title={t('residentialInformation')}
+                        title={t('jurisdictionAssignment') || "Station Jurisdiction"}
                     >
-                        <InfoField label={t('currentAddress')} value={`Police HQ, ${userDistrict}`} />
+                        <InfoField label={t('city')} value={userCity} />
                         <InfoField label={t('district')} value={userDistrict} />
-                        <InfoField label={t('province')} value={userCity} />
+                        <InfoField label={t('policeStation') || "Police Station"} value={userStation} />
                     </SectionCard>
                 </div>
 

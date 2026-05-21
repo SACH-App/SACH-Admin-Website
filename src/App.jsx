@@ -10,7 +10,7 @@ import DashboardHome from './pages/Dashboard/DashboardHome';
 import FIRDatabase from './pages/Dashboard/FIRDatabase';
 import FileNewFIR from './pages/Dashboard/FileNewFIR';
 import SendAlerts from './pages/Dashboard/SendAlerts';
-import AuditLogs from './pages/Dashboard/AuditLogs';
+import AlertLogs from './pages/Dashboard/AlertLogs';
 import Settings from './pages/Dashboard/Settings';
 import ProfilePage from './pages/Dashboard/ProfilePage';
 import FIRDetail from './pages/Dashboard/FIRDetail';
@@ -101,7 +101,7 @@ function App() {
           <Route path="/dashboard/database" element={<ProtectedRoute><DashboardLayout><FIRDatabase /></DashboardLayout></ProtectedRoute>} />
           <Route path="/dashboard/file-fir" element={<ProtectedRoute><DashboardLayout><FileNewFIR /></DashboardLayout></ProtectedRoute>} />
           <Route path="/dashboard/send-alerts" element={<ProtectedRoute><DashboardLayout><SendAlerts /></DashboardLayout></ProtectedRoute>} />
-          <Route path="/dashboard/audit" element={<ProtectedRoute><DashboardLayout><AuditLogs /></DashboardLayout></ProtectedRoute>} />
+          <Route path="/dashboard/audit" element={<ProtectedRoute><DashboardLayout><AlertLogs /></DashboardLayout></ProtectedRoute>} />
           <Route path="/dashboard/settings" element={<ProtectedRoute><DashboardLayout><Settings /></DashboardLayout></ProtectedRoute>} />
           <Route path="/dashboard/profile" element={<ProtectedRoute><DashboardLayout><ProfilePage /></DashboardLayout></ProtectedRoute>} />
           <Route path="/dashboard/fir/:firId" element={<ProtectedRoute><DashboardLayout><FIRDetail /></DashboardLayout></ProtectedRoute>} />

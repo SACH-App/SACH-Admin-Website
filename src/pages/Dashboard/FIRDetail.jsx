@@ -107,6 +107,7 @@ const FIRDetail = () => {
     // Comments
     const [newComment, setNewComment] = useState('');
     const [postingComment, setPostingComment] = useState(false);
+    const [selectedMedia, setSelectedMedia] = useState(null);
 
     // Delete confirmation
     const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -408,7 +409,7 @@ const FIRDetail = () => {
                         {/* Incident Location */}
                         <div className="rounded-xl p-6" style={{ backgroundColor: colors.bgCard, border: `1px solid ${colors.divider}` }}>
                             <h3 className="text-sm font-bold text-white uppercase tracking-wider mb-4">{t('incidentLocation')}</h3>
-                            <div className="rounded-lg overflow-hidden" style={{ height: '220px', border: `1px solid ${colors.divider}` }}>
+                            <div className="rounded-lg overflow-hidden" style={{ height: '220px', border: `1px solid ${colors.divider}`, position: 'relative', zIndex: 0 }}>
                                 <MapContainer center={mapCenter} zoom={12} style={{ height: '100%', width: '100%' }} scrollWheelZoom={true}>
                                     <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution='&copy; OpenStreetMap' />
                                     <DraggableMarker position={markerPos} setPosition={setMarkerPos} draggable={false} />
@@ -506,6 +507,13 @@ const FIRDetail = () => {
                                     <div className="grid grid-cols-2 gap-3 mb-3">
                                         {fir.evidence.map((f, i) => (
                                             <div key={f.id || i} className="rounded-lg p-4 flex flex-col items-center gap-2 cursor-pointer transition-all duration-200" style={{ backgroundColor: colors.inputBg, border: `1px solid ${colors.divider}` }}
+                                                onClick={() => {
+                                                    if (f.file_type && (f.file_type.startsWith('image/') || f.file_type.startsWith('video/'))) {
+                                                        setSelectedMedia({ url: f.file_url, type: f.file_type });
+                                                    } else {
+                                                        window.open(f.file_url, '_blank');
+                                                    }
+                                                }}
                                                 onMouseEnter={(e) => { e.currentTarget.style.borderColor = colors.gold; }}
                                                 onMouseLeave={(e) => { e.currentTarget.style.borderColor = colors.divider; }}
                                             >
@@ -560,6 +568,39 @@ const FIRDetail = () => {
                     onConfirm={handleDelete}
                     onCancel={() => setShowDeleteConfirm(false)}
                 />
+            )}
+            {/* Fullscreen Media Modal */}
+            {selectedMedia && (
+                <div 
+                    className="fixed inset-0 z-[100] flex items-center justify-center p-4 cursor-zoom-out transition-all duration-300" 
+                    style={{ backgroundColor: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(4px)' }}
+                    onClick={() => setSelectedMedia(null)}
+                >
+                    <div className="relative max-w-5xl max-h-full flex items-center justify-center animate-fadeIn">
+                        <button 
+                            className="absolute -top-12 right-0 p-2 text-white hover:text-gray-300 transition-colors"
+                            onClick={() => setSelectedMedia(null)}
+                        >
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                        {selectedMedia.type.startsWith('video/') ? (
+                            <video 
+                                src={selectedMedia.url} 
+                                controls 
+                                autoPlay 
+                                className="max-w-full max-h-[90vh] object-contain rounded-lg shadow-2xl cursor-default bg-black"
+                                onClick={(e) => e.stopPropagation()}
+                            />
+                        ) : (
+                            <img 
+                                src={selectedMedia.url} 
+                                alt="Evidence Fullscreen" 
+                                className="max-w-full max-h-[90vh] object-contain rounded-lg shadow-2xl cursor-default"
+                                onClick={(e) => e.stopPropagation()}
+                            />
+                        )}
+                    </div>
+                </div>
             )}
         </div>
     );

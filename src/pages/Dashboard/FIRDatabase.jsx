@@ -50,7 +50,7 @@ const SkeletonTableRow = () => (
 );
 
 /* ─── Assign Officer Modal ─────────────────────────────────────────────── */
-const AssignModal = ({ firId, firTrackingNumber, currentOfficerName, onClose, onAssigned, t }) => {
+const AssignModal = ({ firId, firTrackingNumber, currentOfficerName, onClose, onAssigned, t, isAdmin, userRankVal, getRankVal }) => {
     const [search, setSearch] = useState('');
     const [selected, setSelected] = useState(null);
     const [officers, setOfficers] = useState([]);
@@ -76,6 +76,9 @@ const AssignModal = ({ firId, firTrackingNumber, currentOfficerName, onClose, on
     }, []);
 
     const filtered = officers.filter(o => {
+        // Filter by rank: Only show lower ranking officers unless admin
+        if (!isAdmin && getRankVal(o.rank) >= userRankVal) return false;
+
         if (!search) return true;
         const q = search.toLowerCase();
         return o.full_name.toLowerCase().includes(q) ||
@@ -235,6 +238,28 @@ const FIRDatabase = () => {
         catch { return null; }
     })();
     const isAdmin = currentUser?.role === 'admin';
+
+    // Rank Hierarchy Logic
+    const getRankVal = (rankStr) => {
+        if (!rankStr) return 0;
+        const s = rankStr.toLowerCase();
+        if (s.includes('igp') || s.includes('inspector general')) return 10;
+        if (s.includes('dig') || s.includes('deputy inspector general')) return 9;
+        if (s.includes('ssp') || s.includes('senior superintendent')) return 8;
+        if (/\bdsp\b/.test(s) || s.includes('deputy superintendent')) return 6;
+        if (/\basp\b/.test(s) || s.includes('assistant superintendent')) return 6;
+        if (/\bsp\b/.test(s) || s.includes('superintendent')) return 7; // after DSP/ASP/SSP to not false match
+        
+        if (/\basi\b/.test(s) || /\bassistant[\s-]*sub[\s-]*inspector\b/.test(s)) return 3;
+        if (/\bsi\b/.test(s) || /\bsub[\s-]*inspector\b/.test(s)) return 4;
+        if (/\binspector\b/.test(s) || /\binsp\b/.test(s)) return 5; // after SI/ASI to not false match
+        
+        if (/\bhc\b/.test(s) || /\bhead[\s-]*constable\b/.test(s)) return 2;
+        if (/\bconstable\b/.test(s)) return 1; // after head constable
+        return 0;
+    };
+    const userRankVal = getRankVal(currentUser?.rank);
+    const canAssign = isAdmin || userRankVal >= 3;
 
     // State
     const [firs, setFirs] = useState([]);
@@ -425,7 +450,7 @@ const FIRDatabase = () => {
                                             </td>
                                             <td className="px-5 py-4 text-center">
                                                 <div className="flex items-center justify-center gap-2">
-                                                    {isAdmin && (
+                                                    {canAssign && (
                                                         <button className="btn-eye" title={t('assignOfficer')} onClick={() => setAssignModal({
                                                             firId: c.id,
                                                             trackingNumber: c.tracking_number,
@@ -516,6 +541,9 @@ const FIRDatabase = () => {
                     onClose={() => setAssignModal(null)}
                     onAssigned={fetchFirs}
                     t={t}
+                    isAdmin={isAdmin}
+                    userRankVal={userRankVal}
+                    getRankVal={getRankVal}
                 />
             )}
         </div>
